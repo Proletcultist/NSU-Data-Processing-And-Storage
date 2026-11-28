@@ -64,6 +64,16 @@
                  results
                  relaxed))))))
 
+(defn restore-path
+  [dijkstra-res to]
+  (loop [current to
+         path '()]
+    (if (nil? current)
+      path
+      (recur (get-in dijkstra-res [current :pred]) (conj path current)))))
+
+(def transaction-tries (atom 0))
+
 (defn book-tickets
   "Tries to book tickets and decrement appropriate references in route-map atomically
    returns map with either :price (for the whole route) and :path (a list of destination names) keys 
@@ -71,12 +81,17 @@
   [route-map from to]
   (if (= from to)
     {:path '(), :price 0}
-    ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-    ;;TODO implement me using Dijkstra algorithm
-    ;;implementation must be pure functional besides the transaction itself, tickets reference modification and 
-    ;;restarts monitoring (atom could be used for this)
-    ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-    nil))
+    (dosync
+      (swap! transaction-tries inc)
+      (let [dijkstra-res (dijkstra route-map from)]
+        (if (contains? dijkstra-res to)
+          (let [price (get-in dijkstra-res [to :price])
+                path (restore-path dijkstra-res to)]
+            (doseq [[from to] (partition 2 1 path)]
+              (alter (get-in route-map [:forward from to :tickets]) dec))
+            {:price price
+             :path path})
+          {:error true})))))
   
 ;;;cities
 (def spec1 (-> empty-map
