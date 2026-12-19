@@ -26,7 +26,6 @@ public record Person(
 ) {
 
     @Getter
-    @Setter
     @Accessors(fluent = true)
     public static class PersonBuilder {
         private Optional<PersonId> id = Optional.empty();
@@ -59,7 +58,7 @@ public record Person(
             });
             other.lastName.ifPresent(otherLastName -> {
                 if (this.lastName.isPresent() && !this.lastName.get().equals(otherLastName)) {
-                    throw new InconsistentMergeException("First name differs");
+                    throw new InconsistentMergeException("Last name differs");
                 } else {
                     this.lastName = Optional.of(otherLastName);
                 }
@@ -77,6 +76,51 @@ public record Person(
             this.parents.addAll(other.parents);
             this.verifiers.addAll(other.verifiers);
 
+            return this;
+        }
+
+        public PersonBuilder id(PersonId id) {
+            this.id = Optional.of(id);
+            return this;
+        }
+
+        public PersonBuilder firstName(String firstName) {
+            this.firstName = Optional.of(firstName);
+            return this;
+        }
+
+        public PersonBuilder lastName(String lastName) {
+            this.lastName = Optional.of(lastName);
+            return this;
+        }
+
+        public PersonBuilder gender(Gender gender) {
+            this.gender = Optional.of(gender);
+            return this;
+        }
+
+        public PersonBuilder addSpouse(PersonReference ref) {
+            this.spouses.add(ref);
+            return this;
+        }
+
+        public PersonBuilder addSibling(PersonReference ref) {
+            this.siblings.add(ref);
+            return this;
+        }
+
+        public PersonBuilder addChild(PersonReference ref) {
+            this.children.add(ref);
+            return this;
+        }
+
+        public PersonBuilder addParent(PersonReference ref) {
+            this.parents.add(ref);
+            return this;
+        }
+
+        public PersonBuilder addVerifier(PersonVerifier ver) {
+            this.verifiers.add(ver);
             return this;
         }
 
