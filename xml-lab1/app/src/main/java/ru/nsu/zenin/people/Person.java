@@ -7,8 +7,8 @@ import java.util.ArrayList;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.experimental.Accessors;
-import lombok.Setter;
 import lombok.Getter;
+import lombok.ToString;
 import ru.nsu.zenin.people.exception.InconsistentMergeException;
 import ru.nsu.zenin.people.exception.RequiredFieldIsAbsentException;
 import ru.nsu.zenin.people.exception.UnresolvedPersonReferenceException;
@@ -25,6 +25,7 @@ public record Person(
     Set<PersonId> parents
 ) {
 
+    @ToString
     @Getter
     @Accessors(fluent = true)
     public static class PersonBuilder {
@@ -43,59 +44,60 @@ public record Person(
         // Returns this
         public PersonBuilder merge(PersonBuilder other) throws InconsistentMergeException {
             other.id.ifPresent(otherId -> {
-                if (this.id.isPresent() && !this.id.get().equals(otherId)) {
-                    throw new InconsistentMergeException("Id differs");
-                } else {
-                    this.id = Optional.of(otherId);
-                }
+                this.id(otherId);
             });
             other.firstName.ifPresent(otherFirstName -> {
-                if (this.firstName.isPresent() && !this.firstName.get().equals(otherFirstName)) {
-                    throw new InconsistentMergeException("First name differs");
-                } else {
-                    this.firstName = Optional.of(otherFirstName);
-                }
+                this.firstName(otherFirstName);
             });
             other.lastName.ifPresent(otherLastName -> {
-                if (this.lastName.isPresent() && !this.lastName.get().equals(otherLastName)) {
-                    throw new InconsistentMergeException("Last name differs");
-                } else {
-                    this.lastName = Optional.of(otherLastName);
-                }
+                this.lastName(otherLastName);
             });
             other.gender.ifPresent(otherGender -> {
-                if (this.gender.isPresent() && !this.gender.get().equals(otherGender)) {
-                    throw new InconsistentMergeException("Gender differs");
-                } else {
-                    this.gender = Optional.of(otherGender);
-                }
+                this.gender(otherGender);
             });
             this.spouses.addAll(other.spouses);
             this.siblings.addAll(other.siblings);
             this.children.addAll(other.children);
             this.parents.addAll(other.parents);
+
             this.verifiers.addAll(other.verifiers);
 
             return this;
         }
 
         public PersonBuilder id(PersonId id) {
-            this.id = Optional.of(id);
+            if (this.id.isPresent() && !this.id.get().equals(id)) {
+                throw new InconsistentMergeException("Id differs");
+            } else {
+                this.id = Optional.of(id);
+            }
             return this;
         }
 
         public PersonBuilder firstName(String firstName) {
-            this.firstName = Optional.of(firstName);
+            if (this.firstName.isPresent() && !this.firstName.get().equals(firstName)) {
+                throw new InconsistentMergeException("First name differs");
+            } else {
+                this.firstName = Optional.of(firstName);
+            }
             return this;
         }
 
         public PersonBuilder lastName(String lastName) {
-            this.lastName = Optional.of(lastName);
+            if (this.lastName.isPresent() && !this.lastName.get().equals(lastName)) {
+                throw new InconsistentMergeException("Last name differs");
+            } else {
+                this.lastName = Optional.of(lastName);
+            }
             return this;
         }
 
         public PersonBuilder gender(Gender gender) {
-            this.gender = Optional.of(gender);
+            if (this.gender.isPresent() && !this.gender.get().equals(gender)) {
+                throw new InconsistentMergeException("Gender differs");
+            } else {
+                this.gender = Optional.of(gender);
+            }
             return this;
         }
 
@@ -160,26 +162,29 @@ public record Person(
         }
 
         private static PersonId verifyResolved(PersonReference ref) {
-            return switch (ref) {
-                case PersonReference.Id id -> id.id();
-                case PersonReference.FullName name -> throw new UnresolvedPersonReferenceException(name);
+            return switch (ref.key()) {
+                case PersonReferenceKey.Id id -> id.id();
+                case PersonReferenceKey.FullName name -> throw new UnresolvedPersonReferenceException(name);
             };
         }
 
-        public sealed interface PersonReference {
-            record Id(PersonId id, Optional<Gender> gender) implements PersonReference {
+        public sealed interface PersonReferenceKey {
+            record Id(PersonId id) implements PersonReferenceKey {
                 @Override
                 public String toString() {
                     return id.val();
                 }
             }
-            record FullName(Person.FullName name, Optional<Gender> gender) implements PersonReference {
+
+            record FullName(Person.FullName name) implements PersonReferenceKey {
                 @Override
                 public String toString() {
                     return name.first() + " " + name.last();
                 }
             }
         }
+
+        public record PersonReference(PersonReferenceKey key, Optional<Gender> gender) {}
 
         @FunctionalInterface
         public interface PersonVerifier {

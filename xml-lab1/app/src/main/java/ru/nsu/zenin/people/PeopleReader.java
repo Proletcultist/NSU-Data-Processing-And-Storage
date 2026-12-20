@@ -5,6 +5,11 @@ import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 import ru.nsu.zenin.people.exception.VerificationException;
+import ru.nsu.zenin.people.Person.PersonBuilder;
+import ru.nsu.zenin.people.Person.PersonBuilder.PersonReference;
+import ru.nsu.zenin.people.Person.PersonBuilder.PersonReferenceKey;
+import ru.nsu.zenin.people.Person.PersonId;
+import ru.nsu.zenin.people.Person.Gender;
 
 public class PeopleReader implements AutoCloseable {
     private final XMLStreamReader reader;
@@ -28,7 +33,7 @@ public class PeopleReader implements AutoCloseable {
         reader.close();
     }
 
-    public Optional<Person.PersonBuilder> next() throws XMLStreamException {
+    public Optional<PersonBuilder> next() throws XMLStreamException {
         for (reader.next(); reader.hasNext(); reader.next()) {
             if (reader.getEventType() == XMLStreamConstants.END_ELEMENT) {
                 return Optional.empty();
@@ -44,7 +49,7 @@ public class PeopleReader implements AutoCloseable {
             return Optional.empty();
         }
 
-        Person.PersonBuilder personBuilder = new Person.PersonBuilder();
+        PersonBuilder personBuilder = new PersonBuilder();
 
         String fullName = reader.getAttributeValue(null, "name");
         if (fullName != null) {
@@ -55,7 +60,7 @@ public class PeopleReader implements AutoCloseable {
 
         String id = reader.getAttributeValue(null, "id");
         if (id != null) {
-            personBuilder.id(new Person.PersonId(id));
+            personBuilder.id(new PersonId(id));
         }
 
         for (reader.next(); reader.hasNext(); reader.next()) {
@@ -113,19 +118,19 @@ public class PeopleReader implements AutoCloseable {
         return Optional.of(personBuilder);
     }
 
-    private void readId(Person.PersonBuilder personBuilder) throws XMLStreamException {
-        readValuedTag().ifPresent(val -> personBuilder.id(new Person.PersonId(val)));
+    private void readId(PersonBuilder personBuilder) throws XMLStreamException {
+        readValuedTag().ifPresent(val -> personBuilder.id(new PersonId(val)));
     }
 
-    private void readFirstName(Person.PersonBuilder personBuilder) throws XMLStreamException {
+    private void readFirstName(PersonBuilder personBuilder) throws XMLStreamException {
         readValuedTag().ifPresent(val -> personBuilder.firstName(val));
     }
 
-    private void readLastName(Person.PersonBuilder personBuilder) throws XMLStreamException {
+    private void readLastName(PersonBuilder personBuilder) throws XMLStreamException {
         readValuedTag().ifPresent(val -> personBuilder.lastName(val));
     }
 
-    private void readFullName(Person.PersonBuilder personBuilder) throws XMLStreamException {
+    private void readFullName(PersonBuilder personBuilder) throws XMLStreamException {
         for (reader.next(); reader.hasNext(); reader.next()) {
             int event = reader.getEventType();
             switch (event) {
@@ -147,18 +152,18 @@ public class PeopleReader implements AutoCloseable {
         }
     }
 
-    private void readGender(Person.PersonBuilder personBuilder) throws XMLStreamException {
+    private void readGender(PersonBuilder personBuilder) throws XMLStreamException {
         readValuedTag().ifPresent(val -> {
             switch (val) {
                 case "m":
                 case "M":
                 case "male":
-                    personBuilder.gender(Person.Gender.MALE);
+                    personBuilder.gender(Gender.MALE);
                     break;
                 case "f":
                 case "F":
                 case "female":
-                    personBuilder.gender(Person.Gender.FEMALE);
+                    personBuilder.gender(Gender.FEMALE);
                     break;
                 default:
                     throw new RuntimeException("Invalid gender");
@@ -166,21 +171,21 @@ public class PeopleReader implements AutoCloseable {
         });
     }
 
-    private void readSpouse(Person.PersonBuilder personBuilder) throws XMLStreamException {
-        Optional<Person.Gender> gender = switch (reader.getLocalName()) {
-            case "husband" -> Optional.of(Person.Gender.MALE);
-            case "wife" -> Optional.of(Person.Gender.FEMALE);
+    private void readSpouse(PersonBuilder personBuilder) throws XMLStreamException {
+        Optional<Gender> gender = switch (reader.getLocalName()) {
+            case "husband" -> Optional.of(Gender.MALE);
+            case "wife" -> Optional.of(Gender.FEMALE);
             case "spouce" -> Optional.empty();
             default -> throw new RuntimeException("Invalid spouse");
         };
 
         readValuedTag().ifPresent(val -> {
-            Person.PersonBuilder.PersonReference ref = createReference(val, gender);
+            PersonReference ref = createReference(val, gender);
             personBuilder.addSpouse(ref);
         });
     }
 
-    private void readSiblingsNumber(Person.PersonBuilder personBuilder) throws XMLStreamException {
+    private void readSiblingsNumber(PersonBuilder personBuilder) throws XMLStreamException {
         readValuedTag().ifPresent(val -> {
             final Integer num = Integer.parseInt(val);
             personBuilder.addVerifier(p -> {
@@ -191,7 +196,7 @@ public class PeopleReader implements AutoCloseable {
         });
     }
 
-    private void readChildrenNumber(Person.PersonBuilder personBuilder) throws XMLStreamException {
+    private void readChildrenNumber(PersonBuilder personBuilder) throws XMLStreamException {
         readValuedTag().ifPresent(val -> {
             final Integer num = Integer.parseInt(val);
             personBuilder.addVerifier(p -> {
@@ -202,10 +207,10 @@ public class PeopleReader implements AutoCloseable {
         });
     }
 
-    private void readSiblings(Person.PersonBuilder personBuilder) throws XMLStreamException {
+    private void readSiblings(PersonBuilder personBuilder) throws XMLStreamException {
         readValueAttribute().ifPresent(val -> {
             for (String id : val.split("\\s+")) {
-                Person.PersonBuilder.PersonReference ref = createReference(id, Optional.empty());
+                PersonReference ref = createReference(id, Optional.empty());
                 personBuilder.addSibling(ref);
             }
         });
@@ -214,15 +219,15 @@ public class PeopleReader implements AutoCloseable {
             int event = reader.getEventType();
             switch (event) {
                 case XMLStreamConstants.START_ELEMENT:
-                    Optional<Person.Gender> gender = switch (reader.getLocalName()) {
-                        case "brother" -> Optional.of(Person.Gender.MALE);
-                        case "sister" -> Optional.of(Person.Gender.FEMALE);
+                    Optional<Gender> gender = switch (reader.getLocalName()) {
+                        case "brother" -> Optional.of(Gender.MALE);
+                        case "sister" -> Optional.of(Gender.FEMALE);
                         case "sibling" -> Optional.empty();
                         default -> throw new RuntimeException("Invalid sibling");
                     };
 
                     readValuedTag().ifPresent(val -> {
-                        Person.PersonBuilder.PersonReference ref = createReference(val, gender);
+                        PersonReference ref = createReference(val, gender);
                         personBuilder.addSibling(ref);
                     });
                     break;
@@ -232,10 +237,10 @@ public class PeopleReader implements AutoCloseable {
         }
     }
 
-    private void readChildren(Person.PersonBuilder personBuilder) throws XMLStreamException {
+    private void readChildren(PersonBuilder personBuilder) throws XMLStreamException {
         readValueAttribute().ifPresent(val -> {
             for (String id : val.split("\\s+")) {
-                Person.PersonBuilder.PersonReference ref = createReference(id, Optional.empty());
+                PersonReference ref = createReference(id, Optional.empty());
                 personBuilder.addChild(ref);
             }
         });
@@ -244,15 +249,15 @@ public class PeopleReader implements AutoCloseable {
             int event = reader.getEventType();
             switch (event) {
                 case XMLStreamConstants.START_ELEMENT:
-                    Optional<Person.Gender> gender = switch (reader.getLocalName()) {
-                        case "son" -> Optional.of(Person.Gender.MALE);
-                        case "daughter" -> Optional.of(Person.Gender.FEMALE);
+                    Optional<Gender> gender = switch (reader.getLocalName()) {
+                        case "son" -> Optional.of(Gender.MALE);
+                        case "daughter" -> Optional.of(Gender.FEMALE);
                         case "child" -> Optional.empty();
                         default -> throw new RuntimeException("Invalid child");
                     };
 
                     readValuedTag().ifPresent(val -> {
-                        Person.PersonBuilder.PersonReference ref = createReference(val, gender);
+                        PersonReference ref = createReference(val, gender);
                         personBuilder.addChild(ref);
                     });
                     break;
@@ -262,16 +267,16 @@ public class PeopleReader implements AutoCloseable {
         }
     }
 
-    private void readParent(Person.PersonBuilder personBuilder) throws XMLStreamException {
-        Optional<Person.Gender> gender = switch (reader.getLocalName()) {
-            case "mother" -> Optional.of(Person.Gender.FEMALE);
-            case "father" -> Optional.of(Person.Gender.MALE);
+    private void readParent(PersonBuilder personBuilder) throws XMLStreamException {
+        Optional<Gender> gender = switch (reader.getLocalName()) {
+            case "mother" -> Optional.of(Gender.FEMALE);
+            case "father" -> Optional.of(Gender.MALE);
             case "parent" -> Optional.empty();
             default -> throw new RuntimeException("Invalid parent");
         };
 
         readValuedTag().ifPresent(val -> {
-            Person.PersonBuilder.PersonReference ref = createReference(val, gender);
+            PersonReference ref = createReference(val, gender);
             personBuilder.addParent(ref);
         });
     }
@@ -299,12 +304,12 @@ public class PeopleReader implements AutoCloseable {
         return attrValue.or(() -> normalizeValue(text));
     }
 
-    private Person.PersonBuilder.PersonReference createReference(String raw, Optional<Person.Gender> gender) {
+    private PersonReference createReference(String raw, Optional<Gender> gender) {
         if (raw.matches("P\\d+")) {
-            return new Person.PersonBuilder.PersonReference.Id(new Person.PersonId(raw), gender);
+            return new PersonReference(new PersonReferenceKey.Id(new PersonId(raw)), gender);
         } else {
             String[] parts = raw.trim().split("\\s+");
-            return new Person.PersonBuilder.PersonReference.FullName(new Person.FullName(parts[0], parts[1]), gender);
+            return new PersonReference(new PersonReferenceKey.FullName(new Person.FullName(parts[0], parts[1])), gender);
         }
     }
 }
