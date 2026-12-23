@@ -2,6 +2,7 @@ package ru.nsu.zenin.people;
 
 import java.util.function.Function;
 import java.util.Collections;
+import java.util.stream.Stream;
 import java.util.Iterator;
 import java.util.Optional;
 import java.util.Map;
@@ -19,7 +20,11 @@ import ru.nsu.zenin.people.Person.PersonBuilder.PersonReferenceKey;
 import ru.nsu.zenin.people.Person.PersonId;
 
 public class PeopleDatabase {
-    private final Map<PersonId, Person> people = new HashMap<>();
+    private final Map<PersonId, Person> people;
+
+    public PeopleDatabase(Map<PersonId, Person> people) {
+        this.people = people;
+    }
 
     public static PeopleDatabaseBuilder builder() {
         return new PeopleDatabaseBuilder();
@@ -44,23 +49,22 @@ public class PeopleDatabase {
                 prevSize = unmergedBuilders.size();
                 tryResolveReferences();
                 mergeByUniqueFullName();
-                mergeByRelatives(PersonBuilder::siblings);
-                mergeByRelatives(PersonBuilder::children);
-                mergeByRelatives(PersonBuilder::spouses);
-                mergeByRelatives(PersonBuilder::parents);
-                mergeByInverseRelatives(PersonBuilder::spouses, PersonBuilder::spouses);
-                mergeByInverseRelatives(PersonBuilder::siblings, PersonBuilder::siblings);
-                mergeByInverseRelatives(PersonBuilder::parents, PersonBuilder::children);
-                mergeByInverseRelatives(PersonBuilder::children, PersonBuilder::parents);
+                mergeByRelatives(ReferenceKind.SIBLING);
+                mergeByRelatives(ReferenceKind.CHILD);
+                mergeByRelatives(ReferenceKind.SPOUSE);
+                mergeByRelatives(ReferenceKind.PARENT);
+                mergeByInverseRelatives(ReferenceKind.SIBLING);
+                mergeByInverseRelatives(ReferenceKind.CHILD);
+                mergeByInverseRelatives(ReferenceKind.SPOUSE);
+                mergeByInverseRelatives(ReferenceKind.PARENT);
                 mergeBySpouseViaChildren();
             } while (unmergedBuilders.size() < prevSize);
+
             mergeByExpectedCounts();
 
             discardRedundantBuilders();
 
             if (!unmergedBuilders.isEmpty()) {
-                Map<FullName, List<PersonBuilder>> byName = indexByName();
-
                 for (PersonBuilder b : unmergedBuilders) {
                     System.out.println(b.toString() + "\n");
                 }
@@ -68,8 +72,21 @@ public class PeopleDatabase {
                 throw new RuntimeException("Umerged builders: " + unmergedBuilders.size());
             }
 
-            // TODO: construct db
-            return new PeopleDatabase();
+            int unbuilt = 0;
+            Map<PersonId, Person> people = new HashMap<>();
+            for (var entry : rawPeople.entrySet()) {
+                try {
+                    people.put(entry.getKey(), entry.getValue().build());
+                } catch (Exception e) {
+                    System.out.println("Unbuilt: " + entry.getValue());
+                    unbuilt++;
+                }
+            }
+            if (unbuilt != 0) {
+                throw new RuntimeException("Unbuilt people: " + unbuilt);
+            }
+
+            return new PeopleDatabase(people);
         }
 
         private void mergeByUniqueFullName() {
@@ -83,24 +100,24 @@ public class PeopleDatabase {
                     continue;
                 }
 
-                List<PersonBuilder> matches = byName.get(fullName.get()).stream()
+                List<PersonBuilder> matches = byName.getOrDefault(fullName.get(), List.of()).stream()
                     .filter(c -> isGenderCompatible(entry, c))
                     .toList();
-                if (matches != null && matches.size() == 1) {
+                if (matches.size() == 1) {
                     matches.getFirst().merge(entry);
                     it.remove();
                 }
             }
         }
 
-        private void mergeByRelatives(Function<PersonBuilder, Set<PersonReference>> relativeExtractor) {
+        private void mergeByRelatives(ReferenceKind relKind) {
             Map<FullName, List<PersonBuilder>> byName = indexByName();
 
             Iterator<PersonBuilder> it = unmergedBuilders.iterator();
             while (it.hasNext()) {
                 PersonBuilder entry = it.next();
                 Optional<FullName> fullName = getFullName(entry);
-                Set<PersonReferenceKey> entryRelatives = relativeExtractor.apply(entry).stream()
+                Set<PersonReferenceKey> entryRelatives = relKind.refsOf(entry).stream()
                     .map(PersonReference::key)
                     .collect(Collectors.toSet());
                 if (fullName.isEmpty() || entryRelatives.isEmpty()) {
@@ -112,7 +129,7 @@ public class PeopleDatabase {
                         .filter(c -> isGenderCompatible(entry, c))
                         .filter(candidate -> !Collections.disjoint(
                                     entryRelatives, 
-                                    relativeExtractor.apply(candidate).stream()
+                                    relKind.refsOf(candidate).stream()
                                         .map(PersonReference::key)
                                         .collect(Collectors.toSet())))
                         .toList();
@@ -124,9 +141,7 @@ public class PeopleDatabase {
             }
         }
 
-        private void mergeByInverseRelatives(
-                Function<PersonBuilder, Set<PersonReference>> entryExtractor,
-                Function<PersonBuilder, Set<PersonReference>> inverseExtractor) {
+        private void mergeByInverseRelatives(ReferenceKind forwardRelKind) {
             Iterator<PersonBuilder> it = unmergedBuilders.iterator();
             while (it.hasNext()) {
                 PersonBuilder entry = it.next();
@@ -136,12 +151,12 @@ public class PeopleDatabase {
                 }
 
                 Set<PersonBuilder> candidates = new HashSet<>();
-                for (PersonReference ref : entryExtractor.apply(entry)) {
+                for (PersonReference ref : forwardRelKind.refsOf(entry)) {
                     if (ref.key() instanceof PersonReferenceKey.Id idKey) {
                         PersonBuilder relative = rawPeople.get(idKey.id());
                         if (relative == null) continue;
 
-                        for (PersonReference backRef : inverseExtractor.apply(relative)) {
+                        for (PersonReference backRef : forwardRelKind.inverseRefsOf(relative)) {
                             if (backRef.key() instanceof PersonReferenceKey.Id backId) {
                                 PersonBuilder candidate = rawPeople.get(backId.id());
                                 if (candidate != null
@@ -220,10 +235,10 @@ public class PeopleDatabase {
                 List<PersonBuilder> matches = candidates.stream()
                         .filter(c -> isGenderCompatible(entry, c))
                         .filter(c -> entry.expectedSiblingsNumber()
-                                .map(n -> c.siblings().size() == n)
+                                .map(n -> extractIds(c.siblings()).size() == n)
                                 .orElse(true))
                         .filter(c -> entry.expectedChildrenNumber()
-                                .map(n -> c.children().size() == n)
+                                .map(n -> extractIds(c.children()).size() == n)
                                 .orElse(true))
                         .toList();
 
@@ -256,9 +271,9 @@ public class PeopleDatabase {
                 }
 
                 boolean redundantForAll = candidates.stream().allMatch(c ->
-                        (entry.gender().isEmpty() || entry.gender().equals(c.gender()))
-                        && entry.expectedSiblingsNumber().map(n -> c.siblings().size() == n).orElse(true)
-                        && entry.expectedChildrenNumber().map(n -> c.children().size() == n).orElse(true));
+                        isGenderCompatible(c, entry)
+                        && entry.expectedSiblingsNumber().map(n -> extractIds(c.siblings()).size() == n).orElse(true)
+                        && entry.expectedChildrenNumber().map(n -> extractIds(c.children()).size() == n).orElse(true));
 
                 if (redundantForAll) {
                     it.remove();
@@ -268,53 +283,126 @@ public class PeopleDatabase {
 
         private void tryResolveReferences() {
             Map<FullName, List<PersonBuilder>> byName = indexByName();
+            int prevUnresolved;
+            int unresolved = countUnresolvedReferences();
 
-            for (PersonBuilder person : rawPeople.values()) {
-                tryResolveReferences(person.spouses(), byName);
-                tryResolveReferences(person.parents(), byName);
-                tryResolveReferences(person.siblings(), byName);
-                tryResolveReferences(person.children(), byName);
-            }
-            for (PersonBuilder person : unmergedBuilders) {
-                tryResolveReferences(person.spouses(), byName);
-                tryResolveReferences(person.parents(), byName);
-                tryResolveReferences(person.siblings(), byName);
-                tryResolveReferences(person.children(), byName);
-            }
+            do {
+                prevUnresolved = unresolved;
+                for (PersonBuilder person : rawPeople.values()) {
+                    for (ReferenceKind refKind : ReferenceKind.values()) {
+                        tryResolveReferences(person, refKind, byName);
+                    }
+                }
+                for (PersonBuilder person : unmergedBuilders) {
+                    for (ReferenceKind refKind : ReferenceKind.values()) {
+                        tryResolveReferences(person, refKind, byName);
+                    }
+                }
+                unresolved = countUnresolvedReferences();
+            } while (unresolved < prevUnresolved);
         }
 
-        private void tryResolveReferences(Set<PersonReference> refs, Map<FullName, List<PersonBuilder>> byName) {
+        private void tryResolveReferences(PersonBuilder owner, ReferenceKind refKind, Map<FullName, List<PersonBuilder>> byName) {
+            Set<PersonReference> refs = refKind.refsOf(owner);
+
             Set<PersonReference> resolved = refs.stream()
-                .map(ref -> tryResolveReference(ref, byName))
+                .map(ref -> tryResolveReference(owner, ref, refKind, byName))
                 .collect(Collectors.toSet());
             refs.clear();
             refs.addAll(resolved);
         }
 
-        private PersonReference tryResolveReference(PersonReference ref, Map<FullName, List<PersonBuilder>> byName) {
+        private PersonReference tryResolveReference(
+                PersonBuilder owner,
+                PersonReference ref,
+                ReferenceKind kind,
+                Map<FullName, List<PersonBuilder>> byName
+        ) {
             Optional<PersonReferenceKey.Id> resolvedKey = switch (ref.key()) {
                 case PersonReferenceKey.Id idRef -> Optional.of(idRef);
                 case PersonReferenceKey.FullName nameRef -> {
-                    List<PersonBuilder> matches = byName.get(nameRef.name());
-                    if (matches != null && matches.size() == 1) {
-                        yield Optional.of(new PersonReferenceKey.Id(matches.getFirst().id().orElseThrow()));
-                    } else {
-                        yield Optional.empty();
+                    Stream<PersonBuilder> matchesStream = byName.getOrDefault(nameRef.name(), List.of()).stream()
+                        .filter(c -> ref.gender().isEmpty() ||
+                                     c.gender().isEmpty() ||
+                                     c.gender().equals(ref.gender()))
+                        .filter(c -> owner.id().isEmpty() || !owner.id().equals(c.id()))
+                        .filter(c -> satisfiesCapacity(owner.id(), kind, c))
+                        .filter(c -> c.id().map(id -> !isInOtherRelationOf(owner, kind, id)).orElse(true));
+                    if (kind.equals(ReferenceKind.SPOUSE) && owner.gender().isPresent()) {
+                        matchesStream = matchesStream.filter(c -> 
+                                c.gender().isEmpty() ||
+                                c.gender().get().equals(owner.gender().get().getOpposite()));
                     }
+                    List<PersonBuilder> matches = matchesStream.toList();
+                    if (matches.size() == 1) {
+                        yield Optional.of(new PersonReferenceKey.Id(matches.getFirst().id().orElseThrow()));
+                    }
+
+                    if (owner.id().isPresent()) {
+                        List<PersonBuilder> narrowedMatches = matches.stream()
+                            .filter(c -> extractIds(kind.inverseRefsOf(c)).contains(owner.id().get()))
+                            .toList();
+                        if (narrowedMatches.size() == 1) {
+                            yield Optional.of(new PersonReferenceKey.Id(narrowedMatches.getFirst().id().orElseThrow()));
+                        }
+                    }
+                     
+                    yield Optional.empty();
                 }
             };
 
             return resolvedKey
                 .map(key -> {
                     PersonBuilder target = rawPeople.get(key.id());
-
-                    if (target != null && ref.gender().isPresent()) {
-                        target.gender(ref.gender().get());
+                    if (target == null) {
+                        return new PersonReference(key, ref.gender());
                     }
 
-                    return new PersonReference(key, ref.gender());
+                    ref.gender().ifPresent(target::gender);
+                    addBackReference(owner, kind, target);
+
+                    return new PersonReference(key, target.gender());
                 })
                 .orElse(ref);
+        }
+
+        private boolean satisfiesCapacity(Optional<PersonId> ownerId, ReferenceKind refKind, PersonBuilder candidate) {
+            Set<PersonId> inverseIds = extractIds(refKind.inverseRefsOf(candidate));
+            boolean alreadyLinked = ownerId.isPresent() && inverseIds.contains(ownerId.get());
+
+            return switch (refKind) {
+                case SPOUSE -> ownerId.isEmpty() || alreadyLinked || inverseIds.isEmpty();
+                case PARENT -> candidate.expectedChildrenNumber()
+                        .map(max -> alreadyLinked || max > 0 && (ownerId.isEmpty() || inverseIds.size() < max))
+                        .orElse(true);
+                case SIBLING -> candidate.expectedSiblingsNumber()
+                        .map(max -> alreadyLinked || max > 0 && (ownerId.isEmpty() || inverseIds.size() < max))
+                        .orElse(true);
+                case CHILD -> ownerId.isEmpty() || alreadyLinked || inverseIds.size() < 2;
+            };
+        }
+
+        private int countUnresolvedReferences() {
+            int count = 0;
+            for (PersonBuilder person : rawPeople.values()) {
+                for (ReferenceKind refKind : ReferenceKind.values()) {
+                    for (PersonReference ref : refKind.refsOf(person)) {
+                        if (ref.key() instanceof PersonReferenceKey.FullName) {
+                            count++;
+                        }
+                    }
+                }
+            }
+            for (PersonBuilder person : unmergedBuilders) {
+                for (ReferenceKind refKind : ReferenceKind.values()) {
+                    for (PersonReference ref : refKind.refsOf(person)) {
+                        if (ref.key() instanceof PersonReferenceKey.FullName) {
+                            count++;
+                        }
+                    }
+                }
+            }
+            return count;
         }
 
         private Map<FullName, List<PersonBuilder>> indexByName() {
@@ -337,6 +425,73 @@ public class PeopleDatabase {
                 return Optional.of(new FullName(builder.firstName().get(), builder.lastName().get()));
             }
             return Optional.empty();
+        }
+
+        private void addBackReference(PersonBuilder owner, ReferenceKind refKind, PersonBuilder target) {
+            if (owner.id().isEmpty() || owner.id().equals(target.id())) {
+                return;
+            }
+
+            PersonReferenceKey.Id backKey = new PersonReferenceKey.Id(owner.id().get());
+            Set<PersonReference> inverseRefs = refKind.inverseRefsOf(target);
+
+            List<PersonReference> existing = inverseRefs.stream()
+                    .filter(r -> r.key().equals(backKey))
+                    .toList();
+
+            if (existing.size() == 1 && existing.getFirst().gender().equals(owner.gender())) {
+                return;
+            }
+
+            for (PersonReference prev : existing) {
+                prev.gender().ifPresent(owner::gender);
+            }
+
+            inverseRefs.removeAll(existing);
+            inverseRefs.add(new PersonReference(backKey, owner.gender()));
+        }
+
+        private static Set<PersonId> extractIds(Set<PersonReference> refs) {
+            return refs.stream()
+                    .map(PersonReference::key)
+                    .filter(PersonReferenceKey.Id.class::isInstance)
+                    .map(PersonReferenceKey.Id.class::cast)
+                    .map(PersonReferenceKey.Id::id)
+                    .collect(Collectors.toSet());
+        }
+
+        private static boolean isInOtherRelationOf(PersonBuilder owner, ReferenceKind refKind, PersonId candidateId) {
+            for (ReferenceKind otherRefKind : ReferenceKind.values()) {
+                if (otherRefKind != refKind && extractIds(otherRefKind.refsOf(owner)).contains(candidateId)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private enum ReferenceKind {
+            SPOUSE,
+            SIBLING,
+            PARENT,
+            CHILD;
+
+            Set<PersonReference> refsOf(PersonBuilder person) {
+                return switch (this) {
+                    case SPOUSE -> person.spouses();
+                    case SIBLING -> person.siblings();
+                    case PARENT -> person.parents();
+                    case CHILD -> person.children();
+                };
+            }
+
+            Set<PersonReference> inverseRefsOf(PersonBuilder candidate) {
+                return switch (this) {
+                    case SPOUSE -> candidate.spouses();
+                    case SIBLING -> candidate.siblings();
+                    case PARENT -> candidate.children();
+                    case CHILD -> candidate.parents();
+                };
+            }
         }
     }
 }
