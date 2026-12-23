@@ -29,7 +29,7 @@ public class PeopleReader implements AutoCloseable {
     }
 
     @Override
-    public void close() throws Exception {
+    public void close() throws XMLStreamException {
         reader.close();
     }
 
