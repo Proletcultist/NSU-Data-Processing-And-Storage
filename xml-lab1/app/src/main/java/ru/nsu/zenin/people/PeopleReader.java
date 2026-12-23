@@ -188,22 +188,16 @@ public class PeopleReader implements AutoCloseable {
     private void readSiblingsNumber(PersonBuilder personBuilder) throws XMLStreamException {
         readValuedTag().ifPresent(val -> {
             final Integer num = Integer.parseInt(val);
-            personBuilder.addVerifier(p -> {
-                if (p.siblings().size() != num) {
-                    throw new VerificationException("Wrong amount of siblings. Expected: " + num + " got: " + p.siblings().size());
-                }
-            });
+
+            personBuilder.expectedSiblingsNumber(num);
         });
     }
 
     private void readChildrenNumber(PersonBuilder personBuilder) throws XMLStreamException {
         readValuedTag().ifPresent(val -> {
             final Integer num = Integer.parseInt(val);
-            personBuilder.addVerifier(p -> {
-                if (p.children().size() != num) {
-                    throw new VerificationException("Wrong amount of children. Expected: " + num + " got: " + p.children().size());
-                }
-            });
+
+            personBuilder.expectedChildrenNumber(num);
         });
     }
 

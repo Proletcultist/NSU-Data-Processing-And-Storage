@@ -54,6 +54,9 @@ public class PeopleDatabase {
                 mergeByInverseRelatives(PersonBuilder::children, PersonBuilder::parents);
                 mergeBySpouseViaChildren();
             } while (unmergedBuilders.size() < prevSize);
+            mergeByExpectedCounts();
+
+            discardRedundantBuilders();
 
             if (!unmergedBuilders.isEmpty()) {
                 Map<FullName, List<PersonBuilder>> byName = indexByName();
@@ -64,8 +67,6 @@ public class PeopleDatabase {
 
                 throw new RuntimeException("Umerged builders: " + unmergedBuilders.size());
             }
-
-            tryResolveReferences();
 
             // TODO: construct db
             return new PeopleDatabase();
@@ -197,6 +198,69 @@ public class PeopleDatabase {
 
                 if (matches.size() == 1) {
                     matches.getFirst().merge(entry);
+                    it.remove();
+                }
+            }
+        }
+
+        // Call it only as the very last merge step, it can produce errors otherwise
+        private void mergeByExpectedCounts() {
+            Map<FullName, List<PersonBuilder>> byName = indexByName();
+
+            Iterator<PersonBuilder> it = unmergedBuilders.iterator();
+            while (it.hasNext()) {
+                PersonBuilder entry = it.next();
+                Optional<FullName> fullName = getFullName(entry);
+                if (fullName.isEmpty()
+                        || (entry.expectedSiblingsNumber().isEmpty() && entry.expectedChildrenNumber().isEmpty())) {
+                    continue;
+                }
+
+                List<PersonBuilder> candidates = byName.getOrDefault(fullName.get(), List.of());
+                List<PersonBuilder> matches = candidates.stream()
+                        .filter(c -> isGenderCompatible(entry, c))
+                        .filter(c -> entry.expectedSiblingsNumber()
+                                .map(n -> c.siblings().size() == n)
+                                .orElse(true))
+                        .filter(c -> entry.expectedChildrenNumber()
+                                .map(n -> c.children().size() == n)
+                                .orElse(true))
+                        .toList();
+
+                if (matches.size() == 1) {
+                    matches.getFirst().merge(entry);
+                    it.remove();
+                }
+            }
+        }
+
+        private void discardRedundantBuilders() {
+            Map<FullName, List<PersonBuilder>> byName = indexByName();
+
+            Iterator<PersonBuilder> it = unmergedBuilders.iterator();
+            while (it.hasNext()) {
+                PersonBuilder entry = it.next();
+                Optional<FullName> fullName = getFullName(entry);
+                if (fullName.isEmpty()) {
+                    continue;
+                }
+
+                boolean hasNoRelatives = entry.spouses().isEmpty()
+                        && entry.siblings().isEmpty()
+                        && entry.children().isEmpty()
+                        && entry.parents().isEmpty();
+
+                List<PersonBuilder> candidates = byName.getOrDefault(fullName.get(), List.of());
+                if (!hasNoRelatives || candidates.isEmpty()) {
+                    continue;
+                }
+
+                boolean redundantForAll = candidates.stream().allMatch(c ->
+                        (entry.gender().isEmpty() || entry.gender().equals(c.gender()))
+                        && entry.expectedSiblingsNumber().map(n -> c.siblings().size() == n).orElse(true)
+                        && entry.expectedChildrenNumber().map(n -> c.children().size() == n).orElse(true));
+
+                if (redundantForAll) {
                     it.remove();
                 }
             }

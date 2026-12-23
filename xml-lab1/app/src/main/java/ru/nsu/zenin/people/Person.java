@@ -38,7 +38,8 @@ public record Person(
         private Set<PersonReference> children = new HashSet<>();
         private Set<PersonReference> parents = new HashSet<>();
 
-        private List<PersonVerifier> verifiers = new ArrayList<>();
+        private Optional<Integer> expectedSiblingsNumber = Optional.empty();
+        private Optional<Integer> expectedChildrenNumber = Optional.empty();
 
         // Merges all information from another builder.
         // Returns this
@@ -60,7 +61,12 @@ public record Person(
             this.children.addAll(other.children);
             this.parents.addAll(other.parents);
 
-            this.verifiers.addAll(other.verifiers);
+            other.expectedSiblingsNumber.ifPresent(otherExpectedSiblingsNumber -> {
+                this.expectedSiblingsNumber(otherExpectedSiblingsNumber);
+            });
+            other.expectedChildrenNumber.ifPresent(otherExpectedChildrenNumber -> {
+                this.expectedChildrenNumber(otherExpectedChildrenNumber);
+            });
 
             return this;
         }
@@ -121,8 +127,21 @@ public record Person(
             return this;
         }
 
-        public PersonBuilder addVerifier(PersonVerifier ver) {
-            this.verifiers.add(ver);
+        public PersonBuilder expectedSiblingsNumber(Integer num) {
+            if (this.expectedSiblingsNumber.isPresent() && !this.expectedSiblingsNumber.get().equals(num)) {
+                throw new InconsistentMergeException("Expected siblings number differs");
+            } else {
+                this.expectedSiblingsNumber = Optional.of(num);
+            }
+            return this;
+        }
+
+        public PersonBuilder expectedChildrenNumber(Integer num) {
+            if (this.expectedChildrenNumber.isPresent() && !this.expectedChildrenNumber.get().equals(num)) {
+                throw new InconsistentMergeException("Expected children number differs");
+            } else {
+                this.expectedChildrenNumber = Optional.of(num);
+            }
             return this;
         }
 
@@ -152,11 +171,18 @@ public record Person(
                                         .map(PersonBuilder::verifyResolved)
                                         .collect(Collectors.toSet());
 
-            Person ret = new Person(id, name, gender, spouse, siblings, children, parents);
+            expectedSiblingsNumber.ifPresent(num -> {
+                if (siblings.size() != num) {
+                    throw new VerificationException("Wrong amount of siblings. Expected: " + num + " got: " + siblings.size());
+                }
+            });
+            expectedChildrenNumber.ifPresent(num -> {
+                if (children.size() != num) {
+                    throw new VerificationException("Wrong amount of children. Expected: " + num + " got: " + children.size());
+                }
+            });
 
-            for (PersonVerifier ver : verifiers) {
-                ver.verify(ret);
-            }
+            Person ret = new Person(id, name, gender, spouse, siblings, children, parents);
 
             return ret;
         }
