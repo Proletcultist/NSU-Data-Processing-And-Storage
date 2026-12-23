@@ -224,6 +224,13 @@ public record Person(
 
     enum Gender {
         FEMALE,
-        MALE,
+        MALE;
+
+        public Gender getOpposite() {
+            return switch (this) {
+                case Gender.FEMALE -> Gender.MALE;
+                case Gender.MALE -> Gender.FEMALE;
+            };
+        }
     }
 }
