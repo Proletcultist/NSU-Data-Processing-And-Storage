@@ -18,8 +18,10 @@ import ru.nsu.zenin.people.Person.PersonBuilder;
 import ru.nsu.zenin.people.Person.PersonBuilder.PersonReference;
 import ru.nsu.zenin.people.Person.PersonBuilder.PersonReferenceKey;
 import ru.nsu.zenin.people.Person.PersonId;
+import lombok.Getter;
 
 public class PeopleDatabase {
+    @Getter
     private final Map<PersonId, Person> people;
 
     public PeopleDatabase(Map<PersonId, Person> people) {
