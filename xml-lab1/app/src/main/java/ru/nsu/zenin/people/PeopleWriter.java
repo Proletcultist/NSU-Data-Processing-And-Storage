@@ -32,6 +32,7 @@ public class PeopleWriter implements AutoCloseable {
         Map<PersonId, Person> people = database.getPeople();
 
         writer.writeStartDocument(StandardCharsets.UTF_8.name(), "1.0");
+        writer.writeCharacters("\n");
 
         writer.writeStartElement("people");
         writer.writeAttribute("count", String.valueOf(people.size()));
@@ -47,12 +48,13 @@ public class PeopleWriter implements AutoCloseable {
 
     private static void writePerson(XMLStreamWriter writer, Person person, Map<PersonId, Person> people)
             throws XMLStreamException {
+        indent(writer, 1);
         writer.writeStartElement("person");
         writer.writeAttribute("id", person.id().val());
         writer.writeCharacters("\n");
 
         writeName(writer, person);
-        writeElement(writer, 1, "gender", person.gender().name());
+        writeElement(writer, 2, "gender", person.gender().name());
 
         if (person.spouse().isPresent()) {
             Person spouse = requirePerson(people, person.spouse().get());
@@ -60,26 +62,27 @@ public class PeopleWriter implements AutoCloseable {
                 case MALE -> "husband";
                 case FEMALE -> "wife";
             };
-            writePersonRef(writer, 1, tag, spouse.id());
+            writePersonRef(writer, 2, tag, spouse.id());
         }
 
         writeReferences(writer, "parents", person.parents(), people, "father", "mother");
         writeReferences(writer, "siblings", person.siblings(), people, "brother", "sister");
         writeReferences(writer, "children", person.children(), people, "son", "daughter");
 
+        indent(writer, 1);
         writer.writeEndElement();
         writer.writeCharacters("\n");
     }
 
     private static void writeName(XMLStreamWriter writer, Person person) throws XMLStreamException {
-        indent(writer, 1);
+        indent(writer, 2);
         writer.writeStartElement("name");
         writer.writeCharacters("\n");
 
-        writeElement(writer, 2, "first", person.name().first());
-        writeElement(writer, 2, "last", person.name().last());
+        writeElement(writer, 3, "first", person.name().first());
+        writeElement(writer, 3, "last", person.name().last());
 
-        indent(writer, 1);
+        indent(writer, 2);
         writer.writeEndElement();
         writer.writeCharacters("\n");
     }
@@ -100,7 +103,7 @@ public class PeopleWriter implements AutoCloseable {
                 .map(id -> requirePerson(people, id))
                 .toList();
 
-        indent(writer, 1);
+        indent(writer, 2);
         writer.writeStartElement(groupTag);
         writer.writeAttribute("count", String.valueOf(targets.size()));
         writer.writeCharacters("\n");
@@ -110,10 +113,10 @@ public class PeopleWriter implements AutoCloseable {
                 case MALE -> maleTag;
                 case FEMALE -> femaleTag;
             };
-            writePersonRef(writer, 2, tag, target.id());
+            writePersonRef(writer, 3, tag, target.id());
         }
 
-        indent(writer, 1);
+        indent(writer, 2);
         writer.writeEndElement();
         writer.writeCharacters("\n");
     }

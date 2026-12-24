@@ -211,11 +211,6 @@ public record Person(
         }
 
         public record PersonReference(PersonReferenceKey key, Optional<Gender> gender) {}
-
-        @FunctionalInterface
-        public interface PersonVerifier {
-            void verify(Person person) throws VerificationException;
-        }
     }
 
     record PersonId(String val) {}
